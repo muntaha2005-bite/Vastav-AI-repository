@@ -1,0 +1,226 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 0. Global safety net (default-deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Connection readiness probe
+    match /test/connection {
+      allow get: if true;
+    }
+
+    // Global primitives
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && (
+        request.auth.token.email_verified == true ||
+        (
+          'phone_number' in request.auth.token &&
+          request.auth.token.phone_number is string &&
+          request.auth.token.phone_number.size() >= 7 &&
+          request.auth.token.phone_number.size() <= 32
+        )
+      );
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function userProfileExists(userId) {
+      return exists(/databases/$(database)/documents/users/$(userId));
+    }
+
+    function isValidScan(data, scanId) {
+      return data.keys().hasAll([
+               'id', 'userId', 'fileName', 'fileType', 'verdict',
+               'score', 'confidence', 'riskLevel', 'findings',
+               'simpleExplanation', 'createdAt'
+             ]) &&
+             data.keys().hasOnly([
+               'id', 'userId', 'fileName', 'fileType', 'verdict',
+               'score', 'confidence', 'riskLevel', 'findings',
+               'simpleExplanation', 'createdAt'
+             ]) &&
+             isValidId(data.id) &&
+             data.id == scanId &&
+             isValidId(data.userId) &&
+             data.userId == request.auth.uid &&
+             data.fileName is string && data.fileName.size() >= 1 && data.fileName.size() <= 256 &&
+             data.fileType is string && data.fileType.size() >= 1 && data.fileType.size() <= 128 &&
+             data.verdict in ['SECURE', 'SUSPICIOUS', 'MANIPULATED'] &&
+             data.score is number && data.score >= 0 && data.score <= 100 &&
+             data.confidence is number && data.confidence >= 0 && data.confidence <= 100 &&
+             data.riskLevel in ['Low', 'Medium', 'High', 'Critical'] &&
+             data.findings is list && data.findings.size() <= 25 &&
+             (data.findings.size() == 0 || (data.findings[0] is string && data.findings[0].size() <= 500)) &&
+             data.simpleExplanation is string && data.simpleExplanation.size() <= 2000 &&
+             data.createdAt == request.time;
+    }
+
+    function isValidReport(data, reportId) {
+      return data.keys().hasAll([
+               'reportId', 'userId', 'analysisType', 'fileName', 'fileType',
+               'fileSizeBytes', 'verdict', 'integrityScore', 'confidenceScore',
+               'confidenceExplanation', 'riskLevel', 'classificationBreakdown',
+               'limitations', 'finalSummary', 'details', 'createdAt'
+             ]) &&
+             data.keys().hasOnly([
+               'reportId', 'userId', 'analysisType', 'fileName', 'fileType',
+               'fileSizeBytes', 'verdict', 'integrityScore', 'confidenceScore',
+               'confidenceExplanation', 'riskLevel', 'classificationBreakdown',
+               'limitations', 'finalSummary', 'details', 'createdAt'
+             ]) &&
+             isValidId(data.reportId) &&
+             data.reportId == reportId &&
+             isValidId(data.userId) &&
+             data.userId == request.auth.uid &&
+             data.analysisType in ['image', 'audio', 'video'] &&
+             data.fileName is string && data.fileName.size() >= 1 && data.fileName.size() <= 256 &&
+             data.fileType is string && data.fileType.size() >= 1 && data.fileType.size() <= 128 &&
+             data.fileSizeBytes is number && data.fileSizeBytes >= 0 && data.fileSizeBytes <= 2147483648 &&
+             data.verdict in ['SECURE', 'SUSPICIOUS', 'MANIPULATED'] &&
+             data.integrityScore is number && data.integrityScore >= 0 && data.integrityScore <= 100 &&
+             data.confidenceScore is number && data.confidenceScore >= 0 && data.confidenceScore <= 100 &&
+             data.confidenceExplanation is string && data.confidenceExplanation.size() <= 1500 &&
+             data.riskLevel in ['Low', 'Medium', 'High', 'Critical'] &&
+             data.classificationBreakdown is list && data.classificationBreakdown.size() <= 10 &&
+             data.limitations is list && data.limitations.size() <= 20 &&
+             (data.limitations.size() == 0 || (data.limitations[0] is string && data.limitations[0].size() <= 600)) &&
+             data.finalSummary is string && data.finalSummary.size() <= 3000 &&
+             data.details is map && data.details.keys().size() >= 1 && data.details.keys().size() <= 20 &&
+             data.createdAt == request.time;
+    }
+
+    // --- Users (Private PII & Long-Term Preferences) ---
+    match /users/{userId} {
+      function isValidUser(data) {
+        return data.keys().hasAll(['uid', 'createdAt', 'lastLoginAt']) &&
+               data.keys().hasOnly([
+                 'uid', 'email', 'phoneNumber', 'displayName', 'photoURL',
+                 'circuitMotion', 'cursorReticle', 'createdAt', 'lastLoginAt'
+               ]) &&
+               ('email' in data || 'phoneNumber' in data) &&
+               isValidId(data.uid) &&
+               data.uid == request.auth.uid &&
+               data.uid == userId &&
+               (!('email' in data) || (data.email is string && data.email.size() >= 3 && data.email.size() <= 256)) &&
+               (!('phoneNumber' in data) || (data.phoneNumber is string && data.phoneNumber.size() >= 7 && data.phoneNumber.size() <= 32 && data.phoneNumber.matches('^\\+[1-9][0-9]{6,14}$'))) &&
+               (!('displayName' in data) || (data.displayName is string && data.displayName.size() <= 120)) &&
+               (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 500)) &&
+               (!('circuitMotion' in data) || data.circuitMotion is bool) &&
+               (!('cursorReticle' in data) || data.cursorReticle is bool) &&
+               data.createdAt is timestamp &&
+               data.lastLoginAt is timestamp;
+      }
+
+      allow get: if isSignedIn() && isValidId(userId) && isOwner(userId);
+      allow list: if false;
+      allow create: if isVerified() &&
+                       isValidId(userId) &&
+                       isOwner(userId) &&
+                       isValidUser(incoming()) &&
+                       incoming().createdAt == request.time &&
+                       incoming().lastLoginAt == request.time;
+      allow update: if isVerified() &&
+                       isValidId(userId) &&
+                       isOwner(userId) &&
+                       isValidUser(incoming()) &&
+                       incoming().uid == existing().uid &&
+                       ((!('email' in existing()) && !('email' in incoming())) || ('email' in existing() && 'email' in incoming() && incoming().email == existing().email)) &&
+                       ((!('phoneNumber' in existing()) && !('phoneNumber' in incoming())) || ('phoneNumber' in existing() && 'phoneNumber' in incoming() && incoming().phoneNumber == existing().phoneNumber)) &&
+                       incoming().createdAt == existing().createdAt &&
+                       (
+                         // Action 1: Sync profile details and lastLoginAt on return sign-in
+                         (
+                           incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL', 'lastLoginAt']) &&
+                           incoming().lastLoginAt == request.time
+                         ) ||
+                         // Action 2: Update saved workspace preferences
+                         (
+                           incoming().diff(existing()).affectedKeys().hasOnly(['circuitMotion', 'cursorReticle']) &&
+                           incoming().lastLoginAt == existing().lastLoginAt
+                         )
+                       );
+      allow delete: if false;
+
+      // --- Long-Term User-Scoped Forensic Scan Vault ---
+      match /scans/{scanId} {
+        allow get: if isSignedIn() &&
+                      isValidId(userId) &&
+                      isValidId(scanId) &&
+                      isOwner(userId) &&
+                      existing().userId == request.auth.uid &&
+                      userProfileExists(userId);
+        allow list: if isSignedIn() &&
+                       isValidId(userId) &&
+                       isOwner(userId);
+        allow create: if isVerified() &&
+                         isValidId(userId) &&
+                         isValidId(scanId) &&
+                         isOwner(userId) &&
+                         isValidScan(incoming(), scanId) &&
+                         userProfileExists(userId);
+        allow update: if false;
+        allow delete: if isVerified() &&
+                         isValidId(userId) &&
+                         isValidId(scanId) &&
+                         isOwner(userId) &&
+                         existing().userId == request.auth.uid &&
+                         userProfileExists(userId);
+      }
+
+      // --- Individual Multimodal Analysis Reports Vault ---
+      match /reports/{reportId} {
+        allow get: if isSignedIn() &&
+                      isValidId(userId) &&
+                      isValidId(reportId) &&
+                      isOwner(userId) &&
+                      existing().userId == request.auth.uid &&
+                      userProfileExists(userId);
+        allow list: if isSignedIn() &&
+                       isValidId(userId) &&
+                       isOwner(userId);
+        allow create: if isVerified() &&
+                         isValidId(userId) &&
+                         isValidId(reportId) &&
+                         isOwner(userId) &&
+                         isValidReport(incoming(), reportId) &&
+                         userProfileExists(userId);
+        allow update: if false;
+        allow delete: if isVerified() &&
+                         isValidId(userId) &&
+                         isValidId(reportId) &&
+                         isOwner(userId) &&
+                         existing().userId == request.auth.uid &&
+                         userProfileExists(userId);
+      }
+    }
+
+    // --- Legacy Top-Level Scans (Preserved & Owner-Isolated) ---
+    match /scans/{scanId} {
+      allow get: if isSignedIn() && isValidId(scanId) && existing().userId == request.auth.uid;
+      allow list: if isSignedIn() && existing().userId == request.auth.uid;
+      allow create: if isVerified() && isValidId(scanId) && isValidScan(incoming(), scanId);
+      allow update: if false;
+      allow delete: if isVerified() && isValidId(scanId) && existing().userId == request.auth.uid;
+    }
+  }
+}

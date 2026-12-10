@@ -1,0 +1,218 @@
+{
+  "entities": {
+    "User": {
+      "title": "User Profile",
+      "description": "Private authenticated analyst profile and persisted workspace preferences",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "maxLength": 256
+        },
+        "phoneNumber": {
+          "type": "string",
+          "maxLength": 32,
+          "pattern": "^\\+[1-9]\\d{6,14}$"
+        },
+        "displayName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "photoURL": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "circuitMotion": {
+          "type": "boolean"
+        },
+        "cursorReticle": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "lastLoginAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "createdAt", "lastLoginAt"]
+    },
+    "Scan": {
+      "title": "Forensic Scan",
+      "description": "Immutable forensic analysis summary record for uploaded media",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "fileName": {
+          "type": "string",
+          "maxLength": 256
+        },
+        "fileType": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "verdict": {
+          "type": "string",
+          "enum": ["SECURE", "SUSPICIOUS", "MANIPULATED"]
+        },
+        "score": {
+          "type": "number"
+        },
+        "confidence": {
+          "type": "number"
+        },
+        "riskLevel": {
+          "type": "string",
+          "enum": ["Low", "Medium", "High", "Critical"]
+        },
+        "findings": {
+          "type": "array",
+          "description": "Bounded list of concise forensic finding strings (max 25 items)"
+        },
+        "simpleExplanation": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "userId",
+        "fileName",
+        "fileType",
+        "verdict",
+        "score",
+        "confidence",
+        "riskLevel",
+        "findings",
+        "simpleExplanation",
+        "createdAt"
+      ]
+    },
+    "Report": {
+      "title": "Individual Multimodal Analysis Report",
+      "description": "Immutable individual Image, Audio, or Video analysis report stored as native Firestore Maps and Lists",
+      "type": "object",
+      "properties": {
+        "reportId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "analysisType": {
+          "type": "string",
+          "enum": ["image", "audio", "video"]
+        },
+        "fileName": {
+          "type": "string",
+          "maxLength": 256
+        },
+        "fileType": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "fileSizeBytes": {
+          "type": "number"
+        },
+        "verdict": {
+          "type": "string",
+          "enum": ["SECURE", "SUSPICIOUS", "MANIPULATED"]
+        },
+        "integrityScore": {
+          "type": "number"
+        },
+        "confidenceScore": {
+          "type": "number"
+        },
+        "confidenceExplanation": {
+          "type": "string",
+          "maxLength": 1500
+        },
+        "riskLevel": {
+          "type": "string",
+          "enum": ["Low", "Medium", "High", "Critical"]
+        },
+        "classificationBreakdown": {
+          "type": "array",
+          "description": "Percentage-based classification slices for visual pie chart (max 10 items)"
+        },
+        "limitations": {
+          "type": "array",
+          "description": "Technical limitations list (max 20 items)"
+        },
+        "finalSummary": {
+          "type": "string",
+          "maxLength": 3000
+        },
+        "details": {
+          "type": "object",
+          "description": "Native Firestore Map holding modality-specific observations, DSP metrics, transcript, rPPG/RGB series, and frame-level findings"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "reportId",
+        "userId",
+        "analysisType",
+        "fileName",
+        "fileType",
+        "fileSizeBytes",
+        "verdict",
+        "integrityScore",
+        "confidenceScore",
+        "confidenceExplanation",
+        "riskLevel",
+        "classificationBreakdown",
+        "limitations",
+        "finalSummary",
+        "details",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "users/{userId}": {
+      "schema": { "$ref": "#/entities/User" },
+      "description": "Private user profile, login timestamps, and persisted preferences"
+    },
+    "users/{userId}/scans/{scanId}": {
+      "schema": { "$ref": "#/entities/Scan" },
+      "description": "Long-term user-scoped forensic scan vault supporting chronological pagination"
+    },
+    "users/{userId}/reports/{reportId}": {
+      "schema": { "$ref": "#/entities/Report" },
+      "description": "Individual Image, Audio, and Video analysis reports stored separately per user"
+    },
+    "scans/{scanId}": {
+      "schema": { "$ref": "#/entities/Scan" },
+      "description": "Legacy top-level forensic analysis records isolated per owner"
+    }
+  }
+}
